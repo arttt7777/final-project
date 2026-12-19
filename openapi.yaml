@@ -27,10 +27,10 @@ tags:
     description: Брони
   - name: system
     description: Служебные операции
-  - name: equipment
+  - name: reports
     description: |
-      Расширение. Оборудование переговорок (проектор, доска, ВКС) и фильтр
-      переговорок по оборудованию.
+      Расширение. Отчёт по загрузке: сколько часов занята каждая переговорка
+      за период. Можно посмотреть на лету или сохранить снимок и утвердить его.
 
 paths:
 
@@ -353,185 +353,134 @@ paths:
                 $ref: "#/components/schemas/HealthResponse"
 
   # ------------------------------------------------------------------------
-  # Расширение: оборудование
+  # Расширение: отчёт по загрузке
   # ------------------------------------------------------------------------
 
-  /equipment:
+  /utilization-reports/preview:
     get:
-      tags: [equipment]
-      operationId: listEquipment
-      summary: Справочник оборудования
-      parameters:
-        - $ref: "#/components/parameters/Limit"
-        - $ref: "#/components/parameters/Offset"
-      responses:
-        "200":
-          description: Страница справочника оборудования
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/EquipmentList"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
-
-    post:
-      tags: [equipment]
-      operationId: createEquipment
-      summary: Добавить оборудование в справочник
+      tags: [reports]
+      operationId: previewUtilization
+      summary: Загрузка переговорок за период (без сохранения)
       description: |
-        Доступно только пользователю с ролью admin.
-
-        Название уникально без учёта регистра: «Проектор» и «проектор» —
-        одно оборудование. Повтор названия — 409 EQUIPMENT_NAME_TAKEN.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateEquipmentRequest"
-      responses:
-        "201":
-          description: Оборудование добавлено
-          headers:
-            Location:
-              description: URL созданного оборудования
-              schema:
-                type: string
-                format: uri-reference
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Equipment"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "409":
-          $ref: "#/components/responses/EquipmentNameTaken"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
-
-  /equipment/{equipment_id}:
-    parameters:
-      - $ref: "#/components/parameters/EquipmentId"
-    get:
-      tags: [equipment]
-      operationId: getEquipment
-      summary: Получить оборудование
-      responses:
-        "200":
-          description: Оборудование найдено
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Equipment"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-    delete:
-      tags: [equipment]
-      operationId: deleteEquipment
-      summary: Удалить оборудование из справочника
-      description: |
-        Доступно только пользователю с ролью admin. Оборудование, установленное
-        хотя бы в одной переговорке, удалить нельзя — 409 EQUIPMENT_IN_USE.
-        Сначала его нужно снять (detachEquipment).
-      responses:
-        "204":
-          description: Оборудование удалено
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/EquipmentInUse"
-
-  /equipment/{equipment_id}/resources:
-    parameters:
-      - $ref: "#/components/parameters/EquipmentId"
-    get:
-      tags: [equipment]
-      operationId: listResourcesWithEquipment
-      summary: Переговорки, в которых установлено оборудование
-      description: Фильтр переговорок по оборудованию.
+        Для каждой переговорки — число активных броней (pending и confirmed)
+        и сумма часов, которые они занимают внутри периода. Бронь на границе
+        периода засчитывается только своей частью. Отменённые брони не
+        учитываются. Период — даты включительно в часовом поясе Europe/Moscow,
+        не длиннее 366 дней.
       parameters:
-        - $ref: "#/components/parameters/Limit"
-        - $ref: "#/components/parameters/Offset"
-        - name: is_active
+        - name: date_from
           in: query
-          required: false
+          required: true
           schema:
-            type: [boolean, "null"]
-            default: null
-          description: Фильтр по признаку активности. Без параметра возвращаются все.
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
       responses:
         "200":
-          description: Страница списка переговорок
+          description: Загрузка за период
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResourceList"
+                $ref: "#/components/schemas/UtilizationPreview"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/ValidationFailed"
 
-  /resources/{resource_id}/equipment:
-    parameters:
-      - $ref: "#/components/parameters/ResourceId"
+  /utilization-reports:
     get:
-      tags: [equipment]
-      operationId: listResourceEquipment
-      summary: Оборудование переговорки
+      tags: [reports]
+      operationId: listUtilizationReports
+      summary: Сохранённые отчёты
+      description: Сначала отчёты за более поздние периоды.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: Список оборудования, установленного в переговорке
+          description: Страница списка отчётов
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResourceEquipmentList"
+                $ref: "#/components/schemas/UtilizationReportList"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
 
     post:
-      tags: [equipment]
-      operationId: attachEquipment
-      summary: Установить оборудование в переговорку
+      tags: [reports]
+      operationId: createUtilizationReport
+      summary: Сохранить снимок отчёта за период
       description: |
-        Доступно только пользователю с ролью admin.
+        Доступно только пользователю с ролью admin. Снимок создаётся в статусе
+        draft и дальше не меняется, даже если брони за этот период изменятся.
 
-        Одно оборудование устанавливается в переговорку один раз, количество
-        задаётся полем quantity. Повторная установка — 409
-        EQUIPMENT_ALREADY_ATTACHED.
+        На один период хранится один отчёт: повторное сохранение того же
+        периода — 409 UTILIZATION_REPORT_EXISTS.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AttachEquipmentRequest"
+              $ref: "#/components/schemas/UtilizationPeriodRequest"
       responses:
         "201":
-          description: Оборудование установлено
+          description: Отчёт сохранён
           headers:
             Location:
-              description: URL установленного оборудования
+              description: URL сохранённого отчёта
               schema:
                 type: string
                 format: uri-reference
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResourceEquipment"
+                $ref: "#/components/schemas/UtilizationReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/UtilizationReportExists"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /utilization-reports/{report_id}:
+    parameters:
+      - $ref: "#/components/parameters/ReportId"
+    get:
+      tags: [reports]
+      operationId: getUtilizationReport
+      summary: Получить сохранённый отчёт
+      responses:
+        "200":
+          description: Отчёт найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UtilizationReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    delete:
+      tags: [reports]
+      operationId: deleteUtilizationReport
+      summary: Удалить черновик отчёта
+      description: |
+        Доступно только пользователю с ролью admin. Утверждённый отчёт удалить
+        нельзя — 409 REPORT_APPROVED. После удаления черновика период
+        освобождается, и отчёт за него можно сохранить заново.
+      responses:
+        "204":
+          description: Отчёт удалён
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -539,28 +488,33 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/EquipmentAlreadyAttached"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
+          $ref: "#/components/responses/ReportApproved"
 
-  /resources/{resource_id}/equipment/{equipment_id}:
+  /utilization-reports/{report_id}/approve:
     parameters:
-      - $ref: "#/components/parameters/ResourceId"
-      - $ref: "#/components/parameters/EquipmentId"
-    delete:
-      tags: [equipment]
-      operationId: detachEquipment
-      summary: Снять оборудование с переговорки
-      description: Доступно только пользователю с ролью admin.
+      - $ref: "#/components/parameters/ReportId"
+    post:
+      tags: [reports]
+      operationId: approveUtilizationReport
+      summary: Утвердить отчёт
+      description: |
+        Доступно только пользователю с ролью admin. Переход draft → approved.
+        Повторное утверждение — 409 REPORT_ALREADY_APPROVED.
       responses:
-        "204":
-          description: Оборудование снято
+        "200":
+          description: Отчёт утверждён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UtilizationReport"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ReportAlreadyApproved"
 
 components:
 
@@ -611,8 +565,8 @@ components:
         format: int64
         minimum: 1
 
-    EquipmentId:
-      name: equipment_id
+    ReportId:
+      name: report_id
       in: path
       required: true
       schema:
@@ -820,95 +774,104 @@ components:
           type: string
           const: ok
 
-    CreateEquipmentRequest:
+    UtilizationPeriodRequest:
       type: object
-      required: [name]
+      required: [date_from, date_to]
       properties:
-        name:
+        date_from:
           type: string
-          minLength: 1
-          maxLength: 80
-        description:
-          type: [string, "null"]
-          maxLength: 500
-          default: null
+          format: date
+        date_to:
+          type: string
+          format: date
+          description: Включительно. Не раньше date_from, период не длиннее 366 дней.
       examples:
-        - name: "Проектор"
-          description: "Epson, 4K, HDMI"
+        - date_from: "2027-01-11"
+          date_to: "2027-01-15"
 
-    Equipment:
+    UtilizationRow:
       type: object
-      required: [id, name, description, created_at]
+      required: [resource_id, resource_name, bookings_count, booked_hours]
+      properties:
+        resource_id:
+          type: integer
+          format: int64
+        resource_name:
+          type: string
+          description: Название на момент построения отчёта.
+        bookings_count:
+          type: integer
+          description: Активные брони, хотя бы частично попавшие в период.
+        booked_hours:
+          type: number
+          description: Часы внутри периода, с округлением до 0.01.
+
+    UtilizationPreview:
+      type: object
+      required: [date_from, date_to, total_hours, rows]
+      properties:
+        date_from:
+          type: string
+          format: date
+        date_to:
+          type: string
+          format: date
+        total_hours:
+          type: number
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/UtilizationRow"
+
+    UtilizationReportSummary:
+      type: object
+      required: [id, date_from, date_to, status, created_by, created_at, approved_at, total_hours]
       properties:
         id:
           type: integer
           format: int64
-        name:
+        date_from:
           type: string
-        description:
-          type: [string, "null"]
+          format: date
+        date_to:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [draft, approved]
+        created_by:
+          type: integer
+          format: int64
         created_at:
           type: string
           format: date-time
+        approved_at:
+          type: [string, "null"]
+          format: date-time
+        total_hours:
+          type: number
 
-    EquipmentList:
+    UtilizationReport:
+      allOf:
+        - $ref: "#/components/schemas/UtilizationReportSummary"
+        - type: object
+          required: [rows]
+          properties:
+            rows:
+              type: array
+              items:
+                $ref: "#/components/schemas/UtilizationRow"
+
+    UtilizationReportList:
       type: object
       required: [data, pagination]
       properties:
         data:
           type: array
           items:
-            $ref: "#/components/schemas/Equipment"
+            $ref: "#/components/schemas/UtilizationReportSummary"
         pagination:
           $ref: "#/components/schemas/Pagination"
-
-    AttachEquipmentRequest:
-      type: object
-      required: [equipment_id]
-      properties:
-        equipment_id:
-          type: integer
-          format: int64
-          minimum: 1
-        quantity:
-          type: integer
-          minimum: 1
-          maximum: 100
-          default: 1
-      examples:
-        - equipment_id: 1
-          quantity: 2
-
-    ResourceEquipment:
-      type: object
-      required: [resource_id, equipment_id, name, quantity, created_at]
-      properties:
-        resource_id:
-          type: integer
-          format: int64
-        equipment_id:
-          type: integer
-          format: int64
-        name:
-          type: string
-          description: Название оборудования из справочника.
-        quantity:
-          type: integer
-        created_at:
-          type: string
-          format: date-time
-
-    ResourceEquipmentList:
-      type: object
-      required: [resource_id, data]
-      properties:
-        resource_id:
-          type: integer
-          format: int64
-        data:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResourceEquipment"
 
     ErrorDetail:
       type: object
@@ -1043,41 +1006,41 @@ components:
                   message: "Начало брони должно быть кратно 15 минутам"
               request_id: "req_8f3a2b1c"
 
-    EquipmentNameTaken:
-      description: Оборудование с таким названием уже есть в справочнике
+    UtilizationReportExists:
+      description: Отчёт за этот период уже сохранён
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
           example:
             error:
-              code: EQUIPMENT_NAME_TAKEN
-              message: "Оборудование с таким названием уже существует"
+              code: UTILIZATION_REPORT_EXISTS
+              message: "Отчёт за этот период уже сохранён"
               details: []
-              request_id: "req_3b7e10d2"
+              request_id: "req_5c1d8e20"
 
-    EquipmentAlreadyAttached:
-      description: Оборудование уже установлено в этой переговорке
+    ReportAlreadyApproved:
+      description: Отчёт уже утверждён
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
           example:
             error:
-              code: EQUIPMENT_ALREADY_ATTACHED
-              message: "Оборудование уже установлено в переговорке"
+              code: REPORT_ALREADY_APPROVED
+              message: "Отчёт уже утверждён"
               details: []
-              request_id: "req_e5a0c7b9"
+              request_id: "req_a7f3029b"
 
-    EquipmentInUse:
-      description: Оборудование установлено в переговорках и не может быть удалено
+    ReportApproved:
+      description: Утверждённый отчёт нельзя удалить
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
           example:
             error:
-              code: EQUIPMENT_IN_USE
-              message: "Оборудование установлено в переговорках, удалить нельзя"
+              code: REPORT_APPROVED
+              message: "Утверждённый отчёт нельзя удалить"
               details: []
-              request_id: "req_91fd6a3e"
+              request_id: "req_0e94c6d1"
