@@ -31,9 +31,9 @@ ERROR_MAP: dict[type[e.DomainError], tuple[int, str]] = {
     e.ResourceInactiveError: (409, "RESOURCE_INACTIVE"),
     e.IdempotencyMismatchError: (409, "IDEMPOTENCY_MISMATCH"),
     e.InvalidStateError: (409, "INVALID_STATE"),
-    e.EquipmentNameTakenError: (409, "EQUIPMENT_NAME_TAKEN"),
-    e.EquipmentAlreadyAttachedError: (409, "EQUIPMENT_ALREADY_ATTACHED"),
-    e.EquipmentInUseError: (409, "EQUIPMENT_IN_USE"),
+    e.ReportAlreadyExistsError: (409, "UTILIZATION_REPORT_EXISTS"),
+    e.ReportAlreadyApprovedError: (409, "REPORT_ALREADY_APPROVED"),
+    e.ReportApprovedError: (409, "REPORT_APPROVED"),
 }
 
 _HTTP_CODES = {

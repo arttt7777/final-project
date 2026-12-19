@@ -11,20 +11,19 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Sequence
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, and_, case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import selectinload
 
 from app.models import (
     ACTIVE_STATUSES,
     Booking,
     BookingStatus,
-    Equipment,
     IdempotencyRecord,
     Resource,
-    ResourceEquipment,
     User,
+    UtilizationReport,
 )
 
 
@@ -209,93 +208,94 @@ class IdempotencyRepository:
         await self.session.flush()
 
 
-class EquipmentRepository:
+class ReportRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get(self, equipment_id: int) -> Equipment | None:
-        return await self.session.get(Equipment, equipment_id)
+    async def utilization(
+        self, window_start: datetime, window_end: datetime
+    ) -> Sequence[tuple[int, str, int, float]]:
+        """
+        Загрузка каждой переговорки за окно [window_start, window_end).
 
-    async def list(self, *, limit: int, offset: int) -> tuple[Sequence[Equipment], int]:
-        query = select(Equipment)
-        total = await _count(self.session, query)
-        rows = await self.session.scalars(
-            query.order_by(Equipment.id).limit(limit).offset(offset)
+        Одним запросом: LEFT JOIN оставляет переговорки без броней (0 часов),
+        а LEAST/GREATEST обрезают бронь по краям окна — бронь 23:00–01:00
+        на границе периода засчитывается только своей частью.
+        """
+        # Важно: LEAST/GREATEST в PostgreSQL пропускают NULL. Для переговорки
+        # без броней LEFT JOIN даёт строку с NULL, и без CASE она превратилась
+        # бы в «занято всё окно». Поэтому часы считаем только у реальных броней.
+        overlap = case(
+            (Booking.id.is_(None), 0),
+            else_=func.extract(
+                "epoch",
+                func.least(Booking.ends_at, window_end)
+                - func.greatest(Booking.starts_at, window_start),
+            ),
         )
-        return rows.all(), total
-
-    async def add(self, equipment: Equipment) -> Equipment:
-        """Может бросить IntegrityError (uq_equipment_name_lower)."""
-        self.session.add(equipment)
-        await self.session.flush()
-        await self.session.refresh(equipment)
-        return equipment
-
-    async def delete(self, equipment: Equipment) -> None:
-        await self.session.delete(equipment)
-        await self.session.flush()
-
-    async def is_attached_anywhere(self, equipment_id: int) -> bool:
-        found = await self.session.scalar(
-            select(ResourceEquipment.id)
-            .where(ResourceEquipment.equipment_id == equipment_id)
-            .limit(1)
+        query = (
+            select(
+                Resource.id,
+                Resource.name,
+                func.count(Booking.id),
+                func.coalesce(func.sum(overlap), 0) / 3600,
+            )
+            .select_from(Resource)
+            .outerjoin(
+                Booking,
+                and_(
+                    Booking.resource_id == Resource.id,
+                    Booking.status.in_(ACTIVE_STATUSES),
+                    Booking.starts_at < window_end,
+                    Booking.ends_at > window_start,
+                ),
+            )
+            .group_by(Resource.id)
+            .order_by(Resource.id)
         )
-        return found is not None
+        result = await self.session.execute(query)
+        return [(r[0], r[1], int(r[2]), float(r[3])) for r in result.all()]
 
-    async def get_link(
-        self, resource_id: int, equipment_id: int
-    ) -> ResourceEquipment | None:
+    async def exists_for_period(self, period_from, period_to) -> int | None:
         return await self.session.scalar(
-            select(ResourceEquipment)
-            .options(joinedload(ResourceEquipment.equipment))
-            .where(
-                ResourceEquipment.resource_id == resource_id,
-                ResourceEquipment.equipment_id == equipment_id,
+            select(UtilizationReport.id).where(
+                UtilizationReport.period_from == period_from,
+                UtilizationReport.period_to == period_to,
             )
         )
 
-    async def add_link(self, link: ResourceEquipment) -> ResourceEquipment:
-        """Может бросить IntegrityError (uq_resource_equipment)."""
-        self.session.add(link)
+    async def get(
+        self, report_id: int, *, for_update: bool = False
+    ) -> UtilizationReport | None:
+        # selectinload: строки отчёта приходят вторым запросом сразу для всего
+        # отчёта, а не отдельным SELECT на каждую строку (N+1).
+        query = (
+            select(UtilizationReport)
+            .options(selectinload(UtilizationReport.rows))
+            .where(UtilizationReport.id == report_id)
+        )
+        if for_update:
+            query = query.with_for_update(of=UtilizationReport)
+        return await self.session.scalar(query)
+
+    async def list(self, *, limit: int, offset: int) -> tuple[Sequence[UtilizationReport], int]:
+        query = select(UtilizationReport)
+        total = await _count(self.session, query)
+        rows = await self.session.scalars(
+            query.order_by(UtilizationReport.period_from.desc(), UtilizationReport.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return rows.all(), total
+
+    async def add(self, report: UtilizationReport) -> UtilizationReport:
+        """Может бросить IntegrityError (uq_reports_period)."""
+        self.session.add(report)
         await self.session.flush()
-        # Перечитываем вместе с оборудованием одним запросом (JOIN).
-        loaded = await self.get_link(link.resource_id, link.equipment_id)
+        loaded = await self.get(report.id)
         assert loaded is not None
         return loaded
 
-    async def delete_link(self, link: ResourceEquipment) -> None:
-        await self.session.delete(link)
+    async def delete(self, report: UtilizationReport) -> None:
+        await self.session.delete(report)
         await self.session.flush()
-
-    async def links_for_resource(self, resource_id: int) -> Sequence[ResourceEquipment]:
-        # joinedload: название оборудования приходит в том же запросе,
-        # а не отдельным SELECT на каждую строку (N+1).
-        rows = await self.session.scalars(
-            select(ResourceEquipment)
-            .options(joinedload(ResourceEquipment.equipment))
-            .where(ResourceEquipment.resource_id == resource_id)
-            .order_by(ResourceEquipment.equipment_id)
-        )
-        return rows.all()
-
-    async def resources_with_equipment(
-        self,
-        equipment_id: int,
-        *,
-        is_active: bool | None,
-        limit: int,
-        offset: int,
-    ) -> tuple[Sequence[Resource], int]:
-        query = (
-            select(Resource)
-            .join(ResourceEquipment, ResourceEquipment.resource_id == Resource.id)
-            .where(ResourceEquipment.equipment_id == equipment_id)
-        )
-        if is_active is not None:
-            query = query.where(Resource.is_active == is_active)
-        total = await _count(self.session, query)
-        rows = await self.session.scalars(
-            query.order_by(Resource.id).limit(limit).offset(offset)
-        )
-        return rows.all(), total

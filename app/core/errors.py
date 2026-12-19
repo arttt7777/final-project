@@ -91,21 +91,20 @@ class InvalidStateError(BookingError):
     default_message = "Операция недопустима в текущем статусе брони"
 
 
-# --- Оборудование (расширение) ---
+# --- Отчёты по загрузке (расширение) ---
 
 
-class EquipmentError(DomainError):
-    default_message = "Ошибка работы с оборудованием"
+class ReportError(DomainError):
+    default_message = "Ошибка работы с отчётом"
 
 
-class EquipmentNameTakenError(EquipmentError):
-    default_message = "Оборудование с таким названием уже существует"
+class ReportAlreadyExistsError(ReportError):
+    default_message = "Отчёт за этот период уже сохранён"
 
 
-class EquipmentAlreadyAttachedError(EquipmentError):
-    default_message = "Оборудование уже установлено в переговорке"
+class ReportAlreadyApprovedError(ReportError):
+    default_message = "Отчёт уже утверждён"
 
 
-class EquipmentInUseError(EquipmentError):
-    default_message = "Оборудование установлено в переговорках, удалить нельзя"
-
+class ReportApprovedError(ReportError):
+    default_message = "Утверждённый отчёт нельзя удалить"

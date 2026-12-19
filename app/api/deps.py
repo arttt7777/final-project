@@ -19,7 +19,7 @@ from app.core.config import Settings
 from app.models import User
 from app.services.auth import AuthService
 from app.services.bookings import BookingService
-from app.services.equipment import EquipmentService
+from app.services.reports import ReportService
 from app.services.resources import ResourceService
 
 # auto_error=False: без токена FastAPI по умолчанию отвечает 403,
@@ -60,8 +60,8 @@ def get_resource_service(session: SessionDep, settings: SettingsDep) -> Resource
     return ResourceService(session, settings)
 
 
-def get_equipment_service(session: SessionDep, settings: SettingsDep) -> EquipmentService:
-    return EquipmentService(session, settings)
+def get_report_service(session: SessionDep, settings: SettingsDep) -> ReportService:
+    return ReportService(session, settings)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -77,4 +77,4 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 BookingServiceDep = Annotated[BookingService, Depends(get_booking_service)]
 ResourceServiceDep = Annotated[ResourceService, Depends(get_resource_service)]
-EquipmentServiceDep = Annotated[EquipmentService, Depends(get_equipment_service)]
+ReportServiceDep = Annotated[ReportService, Depends(get_report_service)]

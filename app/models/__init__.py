@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
-    UniqueConstraint,
     func,
     text,
 )
@@ -65,10 +67,6 @@ class Resource(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
-    )
-
-    equipment_links: Mapped[list[ResourceEquipment]] = relationship(
-        back_populates="resource"
     )
 
 
@@ -123,39 +121,52 @@ class IdempotencyRecord(Base):
     )
 
 
-# --- Расширение: оборудование ---
+# --- Расширение: отчёты по загрузке ---
 
 
-class Equipment(Base):
-    __tablename__ = "equipment"
+class ReportStatus(str, enum.Enum):
+    draft = "draft"
+    approved = "approved"
+
+
+class UtilizationReport(Base):
+    """Сохранённый снимок загрузки переговорок за период."""
+
+    __tablename__ = "utilization_reports"
+    # Уникальность периода (period_from, period_to) — ограничение в миграции 0003.
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    name: Mapped[str] = mapped_column(String(80))
-    description: Mapped[str | None] = mapped_column(String(500))
+    period_from: Mapped[date] = mapped_column(Date)
+    period_to: Mapped[date] = mapped_column(Date)
+    status: Mapped[ReportStatus] = mapped_column(
+        Enum(ReportStatus, name="report_status", values_callable=lambda e: [m.value for m in e])
+    )
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    total_hours: Mapped[Decimal] = mapped_column(Numeric(10, 2))
 
-    resource_links: Mapped[list[ResourceEquipment]] = relationship(
-        back_populates="equipment"
+    rows: Mapped[list[UtilizationReportRow]] = relationship(
+        back_populates="report",
+        cascade="all, delete-orphan",
+        order_by="UtilizationReportRow.resource_id",
     )
 
 
-class ResourceEquipment(Base):
-    __tablename__ = "resource_equipment"
-    __table_args__ = (
-        UniqueConstraint("resource_id", "equipment_id", name="uq_resource_equipment"),
-        CheckConstraint("quantity BETWEEN 1 AND 100", name="ck_resource_equipment_qty"),
-        Index("ix_resource_equipment_equipment", "equipment_id"),
-    )
+class UtilizationReportRow(Base):
+    """Строка отчёта: одна переговорка. Название копируется, чтобы снимок
+    не менялся, если переговорку потом переименуют."""
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id"))
-    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"))
-    quantity: Mapped[int] = mapped_column(Integer, server_default=text("1"))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    __tablename__ = "utilization_report_rows"
 
-    resource: Mapped[Resource] = relationship(back_populates="equipment_links")
-    equipment: Mapped[Equipment] = relationship(back_populates="resource_links")
+    report_id: Mapped[int] = mapped_column(
+        ForeignKey("utilization_reports.id", ondelete="CASCADE"), primary_key=True
+    )
+    resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id"), primary_key=True)
+    resource_name: Mapped[str] = mapped_column(String(120))
+    bookings_count: Mapped[int] = mapped_column(Integer)
+    booked_hours: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+
+    report: Mapped[UtilizationReport] = relationship(back_populates="rows")

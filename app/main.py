@@ -20,7 +20,7 @@ from app.api.errors import install_error_handlers
 from app.clients.calendar import ProductionCalendar, make_calendar_http_client
 from app.core.config import Settings, get_settings
 from app.db.session import make_engine, make_session_factory
-from app.routers import bookings, equipment, resources, system
+from app.routers import bookings, reports, resources, system
 from app.workers.expire_pending import PendingExpirer
 
 API_PREFIX = "/api/v1"
@@ -77,7 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(system.router, prefix=API_PREFIX)
     app.include_router(resources.router, prefix=API_PREFIX)
     app.include_router(bookings.router, prefix=API_PREFIX)
-    app.include_router(equipment.router, prefix=API_PREFIX)
+    app.include_router(reports.router, prefix=API_PREFIX)
     return app
 
 

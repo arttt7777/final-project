@@ -108,39 +108,43 @@ class BookingList(BaseModel):
     pagination: Pagination
 
 
-# --- Оборудование (расширение) ---
+# --- Отчёты по загрузке (расширение) ---
 
 
-class CreateEquipmentRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    description: str | None = Field(default=None, max_length=500)
+class UtilizationPeriodRequest(BaseModel):
+    date_from: date
+    date_to: date
 
 
-class EquipmentOut(ORMModel):
+class UtilizationRow(ORMModel):
+    resource_id: int
+    resource_name: str
+    bookings_count: int
+    booked_hours: float
+
+
+class UtilizationPreview(BaseModel):
+    date_from: date
+    date_to: date
+    total_hours: float
+    rows: list[UtilizationRow]
+
+
+class UtilizationReportSummary(BaseModel):
     id: int
-    name: str
-    description: str | None
+    date_from: date
+    date_to: date
+    status: Literal["draft", "approved"]
+    created_by: int
     created_at: datetime
+    approved_at: datetime | None
+    total_hours: float
 
 
-class EquipmentList(BaseModel):
-    data: list[EquipmentOut]
+class UtilizationReportOut(UtilizationReportSummary):
+    rows: list[UtilizationRow]
+
+
+class UtilizationReportList(BaseModel):
+    data: list[UtilizationReportSummary]
     pagination: Pagination
-
-
-class AttachEquipmentRequest(BaseModel):
-    equipment_id: int = Field(ge=1)
-    quantity: int = Field(default=1, ge=1, le=100)
-
-
-class ResourceEquipmentOut(BaseModel):
-    resource_id: int
-    equipment_id: int
-    name: str
-    quantity: int
-    created_at: datetime
-
-
-class ResourceEquipmentList(BaseModel):
-    resource_id: int
-    data: list[ResourceEquipmentOut]
